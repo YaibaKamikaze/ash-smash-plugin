@@ -1,0 +1,27 @@
+[package]
+name = "ash_plugin"
+version = "1.0.0"
+authors = ["Netro"]
+edition = "2021"
+
+[package.metadata.skyline]
+titleid = "01006A800016E000" # Smash Ultimate
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+skyline = { git = "https://github.com/ultimate-research/skyline-rs.git" }
+skyline_smash = { git = "https://github.com/ultimate-research/skyline-smash.git" }
+smash_script = { git = "https://github.com/blu-dev/smash-script.git", branch = "development" }
+# Smashline 2 v2.0.1 (must match the libsmashline_plugin.nro the players have installed)
+smashline = { git = "https://github.com/HDR-Development/smashline.git", tag = "v2.0.1" }
+# talks to the installed libthe_csk_collection.nro
+the_csk_collection_api = { git = "https://github.com/Coolsonickirby/the_csk_collection_api", rev = "95f55ce1cfbf0a790f5cc6d5243543fc33bd9bad" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
