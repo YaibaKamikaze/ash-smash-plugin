@@ -85,7 +85,9 @@ unsafe fn bounce(fighter: &mut L2CFighterCommon, e: usize) -> L2CValue {
             fighter.change_status(FIGHTER_STATUS_KIND_ESCAPE_AIR.into(), true.into());
             return 1.into();
         }
-        if cat & *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_HI != 0 && !crate::nivose::up_b_locked(boma) {
+        if cat & *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_HI != 0
+            && crate::gates::special_allowed(boma, *FIGHTER_STATUS_KIND_SPECIAL_HI)
+        {
             fighter.change_status(FIGHTER_STATUS_KIND_SPECIAL_HI.into(), true.into());
             return 1.into();
         }
@@ -96,11 +98,6 @@ unsafe fn bounce(fighter: &mut L2CFighterCommon, e: usize) -> L2CValue {
         return 1.into();
     }
     0.into()
-}
-
-unsafe fn jumps_left(boma: Boma) -> bool {
-    WorkModule::get_int(boma, *FIGHTER_INSTANCE_WORK_ID_INT_JUMP_COUNT)
-        < WorkModule::get_int(boma, *FIGHTER_INSTANCE_WORK_ID_INT_JUMP_COUNT_MAX)
 }
 
 unsafe extern "C" fn dive_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
@@ -159,13 +156,6 @@ unsafe extern "C" fn dive_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     0.into()
 }
 
-/// leaving the dive any way: normal air limits again
-pub unsafe fn end(fighter: &mut L2CFighterCommon) {
-    if in_air(fighter.module_accessor) {
-        let ys = WorkModule::get_param_float(fighter.module_accessor, smash::hash40("air_speed_y_stable"), 0);
-        sv_kinetic_energy!(set_limit_speed, fighter, FIGHTER_KINETIC_ENERGY_ID_GRAVITY, ys);
-    }
-}
 
 // ---------------------------------------------------------------- scripts
 /// the kick only: the left foot + shin pointing down; sends up-forward, never down (no spike)

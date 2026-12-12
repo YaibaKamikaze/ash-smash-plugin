@@ -3,17 +3,16 @@
 //! A direction held right after the input picks where the orb goes; it acts like a mine: it explodes after a bit,
 //! or when an opponent touches it.
 //! - GENIE_00: the left hand rises, then pushes forward-down = the orb is SENT at f16. B still held at f8 = GENIE_01
-//!   (the hand kept up longer = charged): sent at f31, a stronger, bigger blast.
+//!   (the hand kept up longer = charged): sent at f31, a stronger, bigger blast. Both play at RATE (slower than KOF).
 //! - AIM: the last direction held between the input and the send picks where the orb goes (relative to Ash, y up,
 //!   z forward): none = in front, forward = far, back = close, up = high, down = low and close. The HELD version
-//!   has its own, steeper / longer set: none =
-//!   up-forward diagonal, forward = far and up, back = just above in front, up = nearly straight up, down = far along
-//!   the ground.
-//! - the ORB (a Smashline clone of Mario's fireball as dolly "genie", with its own model: a glowing
-//!   orb, radius 2.5, dark version for c59 / c63; small flames licking up round it) glides from
-//!   his hand to that spot, then hovers there as a MINE: touching it (hit or shield) sets it off, and its fuse runs
-//!   out after FUSE frames. The blast = the touch hitbox swelling to BLAST_SIZE for BLAST frames (same id = whoever
-//!   touched it isn't hit twice). One orb per player: a new Genie sets the old one off.
+//!   has its own, steeper / longer set: none = up-forward diagonal, forward = far and up, back = just above in front,
+//!   up = nearly straight up, down = far along the ground.
+//! - the ORB (a Smashline clone of Mario's fireball as dolly "genie", with its own model: a glowing orb, radius 2.5,
+//!   dark version for c59 / c63; small flames licking up round it) glides from his hand to that spot (harmless on
+//!   the way), then hovers there as a MINE: touching it (hit or shield) sets it off, and its fuse runs out after FUSE
+//!   frames. The blast = the touch hitbox swelling to the blast size (HIT_TAP / HIT_HIGH) for BLAST frames (same
+//!   id = whoever touched it isn't hit twice). One orb per player: a new Genie sets the old one off.
 //! - the orb fizzles out (no blast) when Ash is hit, grabbed or KO'd.
 //! The orb outlives its 100-frame motion, so its hitboxes / effects run from its status code, not its scripts.
 use smash::{app::{lua_bind::*, GroundCliffCheckKind, GroundCorrectKind, SituationKind}, lib::{lua_const::*, L2CValue},
@@ -37,6 +36,8 @@ static mut OWN: [Option<usize>; ENTRIES] = [None; ENTRIES];
 const DECIDE: f32 = 8.0;
 const SEND: f32 = 16.0;
 const SEND_HIGH: f32 = 31.0;
+/// Ash's summon plays slower than KOF's (more start-up / end lag, the orb easier to see coming)
+const RATE: f32 = 0.85;
 /// aim directions (index into AIMS)
 const AIM_NONE: usize = 0;
 const AIM_FAR: usize = 1;
@@ -55,8 +56,11 @@ unsafe extern "C" fn genie_pre(fighter: &mut L2CFighterCommon) -> L2CValue {
     own_pre(fighter, *FIGHTER_LOG_MASK_FLAG_ATTACK_KIND_SPECIAL_LW, *FIGHTER_POWER_UP_ATTACK_BIT_SPECIAL_LW)
 }
 
+/// leaving down-B any way: normal air limits again (the dive changes them)
 unsafe extern "C" fn down_b_end(fighter: &mut L2CFighterCommon) -> L2CValue {
-    crate::dive::end(fighter);
+    if in_air(fighter.module_accessor) {
+        restore_air_limits(fighter);
+    }
     0.into()
 }
 
@@ -74,7 +78,7 @@ unsafe fn genie_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     GN_AIM[e] = AIM_NONE;
     GroundModule::correct(boma, GroundCorrectKind(*GROUND_CORRECT_KIND_GROUND_CLIFF_STOP));
     KineticModule::change_kinetic(boma, *FIGHTER_KINETIC_TYPE_GROUND_STOP);
-    MotionModule::change_motion(boma, Hash40::new("special_lw_genie"), 0.0, 1.0, false, 0.0, false, false);
+    MotionModule::change_motion(boma, Hash40::new("special_lw_genie"), 0.0, RATE, false, 0.0, false, false);
     fighter.sub_shift_status_main(L2CValue::Ptr(genie_loop as *const () as _))
 }
 
@@ -90,7 +94,7 @@ unsafe extern "C" fn genie_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
         GN_DECIDED[e] = true;
         if special_held(boma) {
             GN_HIGH[e] = true;
-            MotionModule::change_motion_inherit_frame(boma, Hash40::new("special_lw_genie_h"), -1.0, 1.0, 0.0, false,
+            MotionModule::change_motion_inherit_frame(boma, Hash40::new("special_lw_genie_h"), -1.0, RATE, 0.0, false,
                                                       false);
         }
     }
@@ -150,7 +154,7 @@ unsafe extern "C" fn expression_genie(agent: &mut L2CAgentBase) { expr(agent, SE
 unsafe extern "C" fn expression_genie_h(agent: &mut L2CAgentBase) { expr(agent, SEND_HIGH, true); }
 
 /// the orb fizzles out when its owner is hit, grabbed or KO'd
-unsafe extern "C" fn genie_frame(fighter: &mut L2CFighterCommon) {
+pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
     let boma = fighter.module_accessor;
     let e = entry(boma);
     let Some(k) = OWN[e] else { return };
@@ -178,7 +182,8 @@ static mut W_FADE: [i32; W_SLOTS] = [0; W_SLOTS];
 
 /// spawn point from Ash: his hand as it pushes forward
 const SPAWN: (f32, f32) = (6.0, 14.0);
-const TRAVEL: i32 = 14;
+/// frames to glide to its spot; it is harmless until it gets there (a mine, never a fast shot)
+const TRAVEL: i32 = 20;
 /// fuse after it arrives
 const FUSE: i32 = 180;
 const BLAST: i32 = 3;
@@ -198,8 +203,8 @@ const BOTTOM_SPREAD: f32 = 1.6;
 const BOTTOM_SIZE: f32 = 0.38;
 const TOUCH_SIZE: f32 = 3.6;
 /// (damage, kbg, bkb, blast size): tap / held
-const HIT_TAP: (f32, i32, i32, f32) = (9.0, 80, 50, 8.0);
-const HIT_HIGH: (f32, i32, i32, f32) = (13.0, 85, 60, 10.0);
+const HIT_TAP: (f32, i32, i32, f32) = (9.0, 65, 40, 8.0);
+const HIT_HIGH: (f32, i32, i32, f32) = (13.0, 70, 48, 10.0);
 
 /// the orb's one hitbox (explosion knockback away from its centre): the touch size, or the blast's
 unsafe fn orb_attack(weapon: &mut L2CWeaponCommon, high: bool, size: f32) {
@@ -240,7 +245,6 @@ unsafe extern "C" fn w_main(weapon: &mut L2CWeaponCommon) -> L2CValue {
     PostureModule::update_rot_y_lr(w);
     ModelModule::set_scale(w, 0.4);
     MotionModule::change_motion(w, Hash40::new("regular"), 0.0, 1.0, false, 0.0, false, false);
-    orb_attack(weapon, high, TOUCH_SIZE);
     weapon.fastshift(L2CValue::Ptr(w_loop as *const () as _))
 }
 
@@ -287,6 +291,9 @@ unsafe extern "C" fn w_loop(weapon: &mut L2CWeaponCommon) -> L2CValue {
     };
     PostureModule::set_pos(w, &Vector3f { x, y, z });
     ModelModule::set_scale(w, scale * if W_HIGH[k] { 1.2 } else { 1.0 });
+    if age == TRAVEL {
+        orb_attack(weapon, W_HIGH[k], TOUCH_SIZE);    // in place: now it is a mine
+    }
     // it BURNS: bigger flames rising off its top every FIRE_EVERY frames, spread across the top; small ones licking
     // up all round it (a ring, golden-angle steps, every FLAME_EVERY); flames at its BOTTOM licking up its sides
     // (every BOTTOM_EVERY); the core one every 12
@@ -350,5 +357,4 @@ pub fn install(agent: &mut Agent) {
                    genie_pre, down_b_main, down_b_end);
     install_acmd(agent, "speciallwgenie", no_script, effect_genie, sound_genie, expression_genie);
     install_acmd(agent, "speciallwgenieh", no_script, effect_genie_h, sound_genie_h, expression_genie_h);
-    agent.on_line(Main, genie_frame);
 }

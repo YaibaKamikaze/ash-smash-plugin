@@ -110,11 +110,10 @@ unsafe extern "C" fn ventose_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     0.into()
 }
 
-/// the air stall comes back on landing or a ledge grab
-unsafe extern "C" fn ventose_frame(fighter: &mut L2CFighterCommon) {
+/// every frame: the air stall comes back on landing or a ledge grab
+pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
     let boma = fighter.module_accessor;
-    let st = StatusModule::status_kind(boma);
-    if !in_air(boma) || st == *FIGHTER_STATUS_KIND_CLIFF_CATCH || st == *FIGHTER_STATUS_KIND_CLIFF_WAIT {
+    if air_refreshed(boma) {
         V_AIR_USED[entry(boma)] = false;
     }
 }
@@ -307,7 +306,6 @@ pub fn install_weapon() {
 
 pub fn install(agent: &mut Agent) {
     install_status(agent, &[*FIGHTER_STATUS_KIND_SPECIAL_N], ventose_pre, ventose_main, status_none);
-    agent.on_line(Main, ventose_frame);
     install_acmd(agent, "specialn", no_script, effect_specialn, sound_specialn, no_script);
     install_acmd(agent, "specialnhigh", no_script, effect_specialnhigh, sound_specialnhigh, no_script);
     install_acmd(agent, "specialairn", no_script, effect_specialairn, sound_specialairn, no_script);

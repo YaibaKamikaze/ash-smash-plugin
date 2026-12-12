@@ -13,8 +13,7 @@ pub const ENTRIES: usize = 8;
 /// fire tint: almost no red / blue, so every flame colour turns green (no orange showing through)
 const GREEN: (f32, f32, f32) = (0.05, 1.0, 0.12);
 /// the cream (c59) and black / yellow (c63) costumes have BLACK flames: the darkness burn (sys_damage_purple, whose
-/// fire2_bk layer is black fire) with
-/// its coloured layers dimmed - additive fire (sys_damage_fire) can't be tinted black
+/// fire2_bk layer is black fire) with its coloured layers dimmed - additive fire (sys_damage_fire) can't be tinted black
 const DARK_SLOTS: [i32; 2] = [59, 63];
 const DARK: (f32, f32, f32) = (0.2, 0.2, 0.2);
 
@@ -70,6 +69,47 @@ pub unsafe fn set_motion_dir(boma: Boma) {
 pub unsafe fn turn_around(boma: Boma) {
     PostureModule::reverse_lr(boma);
     PostureModule::update_rot_y_lr(boma);
+}
+
+/// face this way (+1 / -1)
+pub unsafe fn face(boma: Boma, lr: f32) {
+    if PostureModule::lr(boma) != lr {
+        turn_around(boma);
+    }
+}
+
+/// on the ground or holding a ledge: the once-per-airtime moves come back
+pub unsafe fn air_refreshed(boma: Boma) -> bool {
+    let st = StatusModule::status_kind(boma);
+    !in_air(boma) || st == *FIGHTER_STATUS_KIND_CLIFF_CATCH || st == *FIGHTER_STATUS_KIND_CLIFF_WAIT
+}
+
+/// his normal air speed limits (after a move that changed them)
+pub unsafe fn restore_air_limits(fighter: &mut L2CFighterCommon) {
+    let boma = fighter.module_accessor;
+    let xs = WorkModule::get_param_float(boma, smash::hash40("air_speed_x_stable"), 0);
+    let ys = WorkModule::get_param_float(boma, smash::hash40("air_speed_y_stable"), 0);
+    sv_kinetic_energy!(set_limit_speed, fighter, FIGHTER_KINETIC_ENERGY_ID_CONTROL, xs, 0.0);
+    sv_kinetic_energy!(set_limit_speed, fighter, FIGHTER_KINETIC_ENERGY_ID_GRAVITY, ys);
+}
+
+/// his double jump is still there
+pub unsafe fn jumps_left(boma: Boma) -> bool {
+    WorkModule::get_int(boma, *FIGHTER_INSTANCE_WORK_ID_INT_JUMP_COUNT)
+        < WorkModule::get_int(boma, *FIGHTER_INSTANCE_WORK_ID_INT_JUMP_COUNT_MAX)
+}
+
+/// for a status that must not run (a refused special, a GO super): stand / fall again on the NEXT frame. Leaving in
+/// the same frame lets the new status re-read the same press and come straight back - an endless loop that crashes
+/// the game.
+pub unsafe fn leave_next_frame(fighter: &mut L2CFighterCommon) -> L2CValue {
+    fighter.sub_shift_status_main(L2CValue::Ptr(leave_loop as *const () as _))
+}
+
+unsafe extern "C" fn leave_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
+    let next = if in_air(fighter.module_accessor) { FIGHTER_STATUS_KIND_FALL } else { FIGHTER_STATUS_KIND_WAIT };
+    fighter.change_status(next.into(), false.into());
+    1.into()
 }
 
 /// a special started with the stick held back turns him round first

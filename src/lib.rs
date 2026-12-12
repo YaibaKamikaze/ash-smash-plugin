@@ -3,18 +3,20 @@
 //! CSS: entries ADDED at runtime through the CSK Collection API (no whole ui_chara_db / ui_layout_db / msg_name
 //! files, so no conflicts with other own-slot mods); names from ui/message/msg_name.xmsbt.
 //! Gameplay: one Smashline agent for dolly GATED to c56-c63 (set_costume) - Terry and everyone else keep their own
-//! code. No hooks. Modules: normals (scripts), phase2 (per-frame mechanics), nivose (up-B), ventose (neutral-B),
-//! germinal (side-B), genie (down-B, ground) + dive (down-B, air), grabs (Ganon's), throws, common (shared helpers).
+//! code. No hooks. Modules: normals (scripts), phase2 (normal cancels / chains), gates (what may start: no command
+//! inputs, once-per-airtime specials), roll, nivose (up-B), ventose (neutral-B), germinal (side-B), genie (down-B,
+//! ground) + dive (down-B, air), grabs (Ganon's), throws, common (shared helpers). One per-frame callback (frame)
+//! runs every module's per-frame part.
 #![feature(proc_macro_hygiene)]
 #![allow(non_snake_case, unused_unsafe, static_mut_refs)]
 
 mod common;
 mod dive;
+mod gates;
 mod genie;
 mod germinal;
 mod grabs;
 mod nivose;
-mod nogo;
 mod normals;
 mod phase2;
 mod roll;
@@ -88,6 +90,17 @@ fn register_css() {
     csk::allow_ui_chara_hash_online(ui_chara);
 }
 
+/// every frame, in this order
+unsafe extern "C" fn frame(fighter: &mut smash::lua2cpp::L2CFighterCommon) {
+    gates::frame(fighter);
+    phase2::frame(fighter);
+    nivose::frame(fighter);
+    roll::frame(fighter);
+    ventose::frame(fighter);
+    germinal::frame(fighter);
+    genie::frame(fighter);
+}
+
 #[skyline::main(name = "ash_plugin")]
 pub fn main() {
     register_css();
@@ -96,11 +109,10 @@ pub fn main() {
     genie::install_weapon();
     let mut agent = smashline::Agent::new("dolly");
     agent.set_costume((COLOR_START..COLOR_START + COLORS).map(|c| c as usize).collect());
+    agent.on_line(smashline::Main, frame);
     normals::install(&mut agent);
-    phase2::install(&mut agent);
+    gates::install(&mut agent);
     nivose::install(&mut agent);
-    nogo::install(&mut agent);
-    roll::install(&mut agent);
     grabs::install(&mut agent);
     throws::install(&mut agent);
     ventose::install(&mut agent);

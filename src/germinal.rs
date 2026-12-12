@@ -7,9 +7,8 @@
 //! (ModelModule::set_alpha never faded his model, it only flashed it white - no vanish effect.)
 //!
 //! AIR = AIR DASH (Shun'ei's dive anim): speed-driven (no Trans) so the momentum carries into what cancels it; once
-//! per airtime; cancels from f8 into up-B (carrying part of the speed) or an aerial (which LOCKS up-B until the
-//! ground / a ledge / a d-air that hits); right after a ground jump it pulls him down and the landing slides
-//! (wavedash).
+//! per airtime (getting hit gives it back, like the ground and ledges); cancels from f8 into up-B (carrying part of
+//! the speed) or an aerial; right after a ground jump it pulls him down and the landing slides (wavedash).
 use smash::{app::{lua_bind::*, GroundCorrectKind, HitStatus}, hash40, lib::{lua_const::*, L2CValue}, lua2cpp::*,
             phx::*};
 use smash_script::*;
@@ -22,9 +21,8 @@ static mut G_HIGH: [bool; ENTRIES] = [false; ENTRIES];
 static mut G_DECIDED: [bool; ENTRIES] = [false; ENTRIES];
 /// the strike connected: his travel stopped (no sideways drift after a hit)
 static mut G_STOPPED: [bool; ENTRIES] = [false; ENTRIES];
-/// air dash: used this airtime / up-B locked / wavedash version / landing slide speed to apply / speed for up-B
+/// air dash: used this airtime / wavedash version / landing slide speed to apply / speed for up-B
 static mut AD_USED: [bool; ENTRIES] = [false; ENTRIES];
-static mut AD_LOCK: [bool; ENTRIES] = [false; ENTRIES];
 static mut AD_WAVE: [bool; ENTRIES] = [false; ENTRIES];
 static mut AD_SLIDE: [f32; ENTRIES] = [0.0; ENTRIES];
 static mut AD_CARRY: [f32; ENTRIES] = [0.0; ENTRIES];
@@ -64,20 +62,13 @@ pub unsafe fn take_carry(boma: Boma) -> f32 {
     std::mem::take(&mut AD_CARRY[entry(boma)])
 }
 
-pub unsafe fn up_b_locked(boma: Boma) -> bool {
-    AD_LOCK[entry(boma)] && in_air(boma)
+/// the air dash was used this airtime (gates.rs refuses another)
+pub unsafe fn air_dash_used(boma: Boma) -> bool {
+    AD_USED[entry(boma)] && in_air(boma)
 }
 
 unsafe fn g_motion(e: usize) -> &'static str {
     if G_HIGH[e] { "special_s_germinal_h" } else { "special_s_germinal" }
-}
-
-unsafe fn restore_air_limits(fighter: &mut L2CFighterCommon) {
-    let boma = fighter.module_accessor;
-    let xs = WorkModule::get_param_float(boma, hash40("air_speed_x_stable"), 0);
-    let ys = WorkModule::get_param_float(boma, hash40("air_speed_y_stable"), 0);
-    sv_kinetic_energy!(set_limit_speed, fighter, FIGHTER_KINETIC_ENERGY_ID_CONTROL, xs, 0.0);
-    sv_kinetic_energy!(set_limit_speed, fighter, FIGHTER_KINETIC_ENERGY_ID_GRAVITY, ys);
 }
 
 // ================================================================ status
@@ -93,12 +84,11 @@ unsafe extern "C" fn side_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     G_DECIDED[e] = false;
     G_STOPPED[e] = false;
     AD_WAVE[e] = false;
+    if G_AIR[e] && AD_USED[e] {
+        return leave_next_frame(fighter);     // refused by gates.rs; only reached through a direct status change
+    }
     turn_if_back(boma);
     if G_AIR[e] {
-        if AD_USED[e] {
-            fighter.change_status(FIGHTER_STATUS_KIND_FALL.into(), false.into());
-            return 1.into();
-        }
         AD_USED[e] = true;
         AD_WAVE[e] = JUMP_AGE[e] <= WAVE_WINDOW;
         GroundModule::correct(boma, GroundCorrectKind(*GROUND_CORRECT_KIND_AIR));
@@ -177,7 +167,9 @@ unsafe fn air_dash_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     }
     if frame >= AD_CANCEL && !StopModule::is_stop(boma) {
         let cat = ControlModule::get_command_flag_cat(boma, 0);
-        if cat & *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_HI != 0 && !crate::nivose::up_b_locked(boma) {
+        if cat & *FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_HI != 0
+            && crate::gates::special_allowed(boma, *FIGHTER_STATUS_KIND_SPECIAL_HI)
+        {
             exit_dash(fighter, speed * lr);
             AD_CARRY[e] = speed * lr * CARRY_SHARE;
             fighter.change_status(FIGHTER_STATUS_KIND_SPECIAL_HI.into(), true.into());
@@ -185,7 +177,6 @@ unsafe fn air_dash_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
         }
         if let Some(k) = aerial_input(boma, cat) {
             exit_dash(fighter, speed * lr);
-            AD_LOCK[e] = true;
             ControlModule::set_attack_air_kind(boma, k);
             fighter.change_status(FIGHTER_STATUS_KIND_ATTACK_AIR.into(), true.into());
             return 1.into();
@@ -214,27 +205,13 @@ unsafe extern "C" fn side_end(fighter: &mut L2CFighterCommon) -> L2CValue {
     0.into()
 }
 
-/// every frame: air dash once per airtime, the up-B lock, the landing slide, the jump age
-unsafe extern "C" fn side_frame(fighter: &mut L2CFighterCommon) {
+/// every frame: the air dash comes back on the ground, a ledge or a hit; the landing slide; the jump age
+pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
     let boma = fighter.module_accessor;
     let e = entry(boma);
     let st = StatusModule::status_kind(boma);
-    let air = in_air(boma);
-    if !air || st == *FIGHTER_STATUS_KIND_CLIFF_CATCH || st == *FIGHTER_STATUS_KIND_CLIFF_WAIT {
+    if air_refreshed(boma) || hurt(st) {
         AD_USED[e] = false;
-        AD_LOCK[e] = false;
-    }
-    if AD_LOCK[e] && st == *FIGHTER_STATUS_KIND_ATTACK_AIR && MotionModule::motion_kind(boma) == hash40("attack_air_lw")
-        && (AttackModule::is_infliction_status(boma, *COLLISION_KIND_MASK_HIT)
-            || AttackModule::is_infliction(boma, *COLLISION_KIND_MASK_HIT))
-    {
-        AD_LOCK[e] = false;
-    }
-    if air && AD_USED[e] && !is_side_b(st) {
-        WorkModule::unable_transition_term(boma, *FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_SPECIAL_S);
-    }
-    if AD_LOCK[e] {
-        WorkModule::unable_transition_term(boma, *FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_SPECIAL_HI);
     }
     // the slide is applied once the landing status itself runs
     if AD_SLIDE[e] != 0.0 {
@@ -295,7 +272,6 @@ pub fn install(agent: &mut Agent) {
     install_status(agent, &[*FIGHTER_STATUS_KIND_SPECIAL_S, *FIGHTER_DOLLY_STATUS_KIND_SPECIAL_B,
                             *FIGHTER_DOLLY_STATUS_KIND_SPECIAL_S_COMMAND, *FIGHTER_DOLLY_STATUS_KIND_SPECIAL_B_COMMAND],
                    side_pre, side_main, side_end);
-    agent.on_line(Main, side_frame);
     install_acmd(agent, "specialsgerminal", game_germinal, effect_germinal, sound_germinal, expression_germinal);
     install_acmd(agent, "specialsgerminalh", game_germinal_h, effect_germinal, sound_germinal_h, expression_germinal);
     install_acmd(agent, "specialairsdash", no_script, effect_airdash, sound_airdash, no_script);

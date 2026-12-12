@@ -2,10 +2,10 @@
 //! - crouch f0-9, take-off f10, the rising kick f11-13, his backflip, then a hand-built flip-out into the fall.
 //!   The rise is the motion's Trans.
 //! - B still held at the decision frame (just before take-off) -> the _h motion (identical until then, higher rise).
-//! - ground version -> FALL at the end, but no second up-B until he lands / grabs a ledge (NV_LOCK);
-//!   air version -> FALL_SPECIAL (landing lag NV_LANDING_LAG).
-//! - stick back at the start = turnaround; ledges grabbed after the kick; locked after an air dash -> aerial cancel
-//!   (germinal.rs); out of an air dash it carries part of the dash speed on the STOP energy.
+//! - ground version -> FALL at the end, but no second up-B until he lands, grabs a ledge or is hit (NV_LOCK,
+//!   refused in gates.rs); air version -> FALL_SPECIAL (landing lag NV_LANDING_LAG).
+//! - stick back at the start = turnaround; ledges grabbed after the kick; out of an air dash it carries part of the
+//!   dash speed on the STOP energy.
 use smash::{app::{lua_bind::*, GroundCliffCheckKind, GroundCorrectKind, SituationKind}, lib::{lua_const::*, L2CValue},
             lua2cpp::*, phx::*};
 use smash_script::*;
@@ -38,17 +38,16 @@ unsafe extern "C" fn nivose_pre(fighter: &mut L2CFighterCommon) -> L2CValue {
     own_pre(fighter, *FIGHTER_LOG_MASK_FLAG_ATTACK_KIND_SPECIAL_HI, *FIGHTER_POWER_UP_ATTACK_BIT_SPECIAL_HI)
 }
 
-/// no up-B now: after a ground up-B, or after an air dash cancelled into an aerial (germinal.rs)
-pub unsafe fn up_b_locked(boma: Boma) -> bool {
-    (NV_LOCK[entry(boma)] && in_air(boma)) || crate::germinal::up_b_locked(boma)
+/// no up-B now: a ground up-B took him airborne
+pub unsafe fn locked(boma: Boma) -> bool {
+    NV_LOCK[entry(boma)] && in_air(boma)
 }
 
 unsafe extern "C" fn nivose_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     let boma = fighter.module_accessor;
     let e = entry(boma);
-    if up_b_locked(boma) {
-        fighter.change_status(FIGHTER_STATUS_KIND_FALL.into(), false.into());
-        return 1.into();
+    if locked(boma) {
+        return leave_next_frame(fighter);     // refused by gates.rs; only reached through a direct status change
     }
     NV_AIR[e] = in_air(boma);
     NV_HIGH[e] = false;
@@ -192,23 +191,17 @@ unsafe extern "C" fn sound_air_nivose_h(agent: &mut L2CAgentBase) { nivose_sound
 unsafe extern "C" fn expression_nivose(agent: &mut L2CAgentBase) { expr(agent, 11.0, true); }
 unsafe extern "C" fn expression_air_nivose(agent: &mut L2CAgentBase) { expr(agent, 7.0, true); }
 
-/// every frame: the ground / a ledge frees the lock; while it holds, the up-B input does nothing
-unsafe extern "C" fn nivose_frame(fighter: &mut L2CFighterCommon) {
+/// every frame: the ground, a ledge or a hit frees the lock
+pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
     let boma = fighter.module_accessor;
-    let e = entry(boma);
-    let st = StatusModule::status_kind(boma);
-    if !in_air(boma) || st == *FIGHTER_STATUS_KIND_CLIFF_CATCH || st == *FIGHTER_STATUS_KIND_CLIFF_WAIT {
-        NV_LOCK[e] = false;
-    }
-    if NV_LOCK[e] {
-        WorkModule::unable_transition_term(boma, *FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_SPECIAL_HI);
+    if air_refreshed(boma) || hurt(StatusModule::status_kind(boma)) {
+        NV_LOCK[entry(boma)] = false;
     }
 }
 
 pub fn install(agent: &mut Agent) {
     install_status(agent, &[*FIGHTER_STATUS_KIND_SPECIAL_HI, *FIGHTER_DOLLY_STATUS_KIND_SPECIAL_HI_COMMAND],
                    nivose_pre, nivose_main, status_none);
-    agent.on_line(Main, nivose_frame);
     for (name, game, effect, sound, expression) in [
         ("specialhinivose", game_nivose as AcmdFunction, effect_nivose as AcmdFunction, sound_nivose as AcmdFunction,
          expression_nivose as AcmdFunction),

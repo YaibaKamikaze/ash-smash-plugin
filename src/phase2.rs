@@ -1,18 +1,17 @@
-//! Per-frame mechanics, one Main-line callback every frame:
+//! Normal cancels and chains, run every frame (lib.rs frame):
 //! - jab 1 / jab 2 cancel into the side tilt on contact (hit or shield, after the hitlag);
 //! - BACK TILT: a side tilt input backward plays Floreal moving back (attack_s3_b) and keeps his facing; no turning
 //!   while it is spammed (stick held back, or within BT_GRACE frames of the last one);
 //! - a side-tilt input with the stick down becomes the crouching attack (no side tilt while crouching);
-//! - D-TILT CHAIN: on contact a down + A input plays the d-tilt
-//!   once more as attack_lw3_2 (no pull; two in a row, no third), a side-tilt input cancels it into the f-tilt / back
-//!   tilt; specials come from its scripts' special cancel (both d-tilts);
-//! - d-air: on hit it cancels into u-air / f-air or a special.
+//! - D-TILT CHAIN: on contact a down + A input plays the chained d-tilt attack_lw3_2 (its own motion: the arm pulls
+//!   back from the held poke and strikes again; no pull-in; two in a row, no third), a side-tilt input cancels it
+//!   into the f-tilt / back tilt; specials come from its scripts' special cancel (both d-tilts);
+//! - d-air: on hit it cancels into f-air or a special;
+//! - up tilt: on contact it cancels into a special.
 //! Back-tilt decisions key on the MOTION (whatever status plays it) and on LAST_LR = his facing from before the input
 //! (frozen during tilts and turns, so a backward input the game turned him for is still seen as backward).
 //! Contact is LATCHED per motion: the moves' clear_all resets is_infliction a few frames after the hit.
-use smash::{app::lua_bind::*, hash40, lib::lua_const::*, lua2cpp::*};
-use smashline::*;
-
+use smash::{app::lua_bind::*, hash40, lib::lua_const::*, lua2cpp::*, phx::Hash40};
 use crate::common::*;
 
 static mut LAST_LR: [f32; ENTRIES] = [1.0; ENTRIES];
@@ -56,7 +55,7 @@ unsafe fn start(e: usize, boma: Boma, motion: &str, blend: f32) {
     play(boma, motion, blend);
 }
 
-unsafe extern "C" fn frame(fighter: &mut L2CFighterCommon) {
+pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
     let boma = fighter.module_accessor;
     let e = entry(boma);
     let status = StatusModule::status_kind(boma);
@@ -156,8 +155,8 @@ unsafe extern "C" fn frame(fighter: &mut L2CFighterCommon) {
     if status == *FIGHTER_STATUS_KIND_ATTACK_AIR && is("attack_air_lw") && CONTACT[e] && !stop {
         dair_cancel(fighter, cat);
     }
-    // up tilt -> any special once it has connected (Terry's up tilt status doesn't take the hit-cancel
-    // flag the other normals use)
+    // up tilt -> any special once it has connected (Terry's up tilt status doesn't take the hit-cancel flag the other
+    // normals use)
     if status == *FIGHTER_STATUS_KIND_ATTACK_HI3 && CONTACT[e] && !stop {
         special_into(fighter, cat);
     }
@@ -169,13 +168,13 @@ unsafe extern "C" fn frame(fighter: &mut L2CFighterCommon) {
     }
 }
 
-/// a special input -> that special (true if one started)
+/// a special input -> that special, if it may start now (true if one started)
 unsafe fn special_into(fighter: &mut L2CFighterCommon, cat: i32) -> bool {
     for (flag, kind) in [(*FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_HI, *FIGHTER_STATUS_KIND_SPECIAL_HI),
                          (*FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_LW, *FIGHTER_STATUS_KIND_SPECIAL_LW),
                          (*FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_S, *FIGHTER_STATUS_KIND_SPECIAL_S),
                          (*FIGHTER_PAD_CMD_CAT1_FLAG_SPECIAL_N, *FIGHTER_STATUS_KIND_SPECIAL_N)] {
-        if cat & flag != 0 {
+        if cat & flag != 0 && crate::gates::special_allowed(fighter.module_accessor, kind) {
             fighter.change_status(kind.into(), true.into());
             return true;
         }
@@ -183,19 +182,13 @@ unsafe fn special_into(fighter: &mut L2CFighterCommon, cat: i32) -> bool {
     false
 }
 
+/// d-air hit -> a special or the f-air (no u-air: that chain was too strong)
 unsafe fn dair_cancel(fighter: &mut L2CFighterCommon, cat: i32) {
     if special_into(fighter, cat) {
         return;
     }
-    match aerial_input(fighter.module_accessor, cat) {
-        Some(k) if k == *FIGHTER_COMMAND_ATTACK_AIR_KIND_HI || k == *FIGHTER_COMMAND_ATTACK_AIR_KIND_F => {
-            ControlModule::set_attack_air_kind(fighter.module_accessor, k);
-            fighter.change_status(FIGHTER_STATUS_KIND_ATTACK_AIR.into(), true.into());
-        }
-        _ => {}
+    if aerial_input(fighter.module_accessor, cat) == Some(*FIGHTER_COMMAND_ATTACK_AIR_KIND_F) {
+        ControlModule::set_attack_air_kind(fighter.module_accessor, *FIGHTER_COMMAND_ATTACK_AIR_KIND_F);
+        fighter.change_status(FIGHTER_STATUS_KIND_ATTACK_AIR.into(), true.into());
     }
-}
-
-pub fn install(agent: &mut Agent) {
-    agent.on_line(Main, frame);
 }

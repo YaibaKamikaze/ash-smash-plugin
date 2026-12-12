@@ -1,10 +1,11 @@
 //! Ash's normals and aerials: hitboxes / effects / sounds / rumble timed to his own KOF motions.
 //!
-//! Timing = motion frames (the motions play 1:1), measured on the motions. KOF attacks snap a limb out
-//! in 1-3 frames and hold the pose, so each window = the snap + part of the hold. Several hitboxes of one swing share
-//! ids and are REPLACED in place (sweet -> late), never cleared and re-made: clear_all resets the hit history.
-//! Jab = 1-2 (attack_combo_max 2 in config_param.toml); the back tilt and the chained d-tilt are Ash's own kinds
-//! (attack_s3_b / attack_lw3_2, chosen in phase2.rs).
+//! Timing = motion frames, measured on the motions (they play 1:1 except the u-air, UAIR_RATE). KOF attacks snap a
+//! limb out in 1-3 frames and hold the pose, so each window = the snap + part of the hold. Several hitboxes of one
+//! swing share ids and are REPLACED in place (sweet -> late), never cleared and re-made: clear_all resets the hit
+//! history. End lag = the motion_list cancel frames (the side tilts: 33). Jab = 1-2 (attack_combo_max 2 in
+//! config_param.toml); the back tilt and the chained d-tilt are Ash's own kinds (attack_s3_b / attack_lw3_2, chosen
+//! in phase2.rs).
 use smash::{app::lua_bind::*, lib::lua_const::*, lua2cpp::*};
 use smash_script::*;
 use smashline::*;
@@ -102,27 +103,34 @@ unsafe extern "C" fn effect_attackhi3(agent: &mut L2CAgentBase) {
 unsafe extern "C" fn sound_attackhi3(agent: &mut L2CAgentBase) { se(agent, 5.0, "se_dolly_swing_m"); }
 unsafe extern "C" fn expression_attackhi3(agent: &mut L2CAgentBase) { expr(agent, 6.0, false); }
 
-/// cr.LP: a long low poke along the floor; the first pulls the opponent in a little (angle 170), the one chained into
-/// it (attack_lw3_2, phase2.rs) sends the normal way (361)
-unsafe fn lw3_poke(agent: &mut L2CAgentBase, angle: u64) {
-    at(agent, 4.0);
+/// cr.LP: a long low poke along the floor, out on frame `f`; the first (f4) pulls the opponent in a little (angle
+/// 170), the chained one (attack_lw3_2, phase2.rs: its motion pulls the arm back first, so it strikes on f5) sends the
+/// normal way (361)
+const LW3_HIT: f32 = 4.0;
+const LW3_2_HIT: f32 = 5.0;
+unsafe fn lw3_poke(agent: &mut L2CAgentBase, angle: u64, f: f32) {
+    at(agent, f);
     if macros::is_excute(agent) {
         let h = punch(4.0, angle, 100, 30, 0, *ATTACK_SOUND_LEVEL_S);
         arm(agent, 0, "l", h, 3.0);
         line(agent, 2, h, 2.5, 2.5, 3.0, 2.5, 11.0);
     }
-    special_cancel(agent, 4.0);
-    at(agent, 7.0);
+    special_cancel(agent, f);
+    at(agent, f + 3.0);
     clear(agent);
 }
-unsafe extern "C" fn game_attacklw3(agent: &mut L2CAgentBase) { lw3_poke(agent, 170); }
-unsafe extern "C" fn game_attacklw3_2(agent: &mut L2CAgentBase) { lw3_poke(agent, 361); }
-unsafe extern "C" fn effect_attacklw3(agent: &mut L2CAgentBase) {
-    fx_speedline(agent, 4.0, 9.5, 2.0, 0.0, -5.0, 0.4);
-    fx_impact(agent, 5.0, 10.0, 9.5, 0.6);
+unsafe fn lw3_fx(agent: &mut L2CAgentBase, f: f32) {
+    fx_speedline(agent, f, 9.5, 2.0, 0.0, -5.0, 0.4);
+    fx_impact(agent, f + 1.0, 10.0, 9.5, 0.6);
 }
-unsafe extern "C" fn sound_attacklw3(agent: &mut L2CAgentBase) { se(agent, 3.0, "se_dolly_swing_s"); }
-unsafe extern "C" fn expression_attacklw3(agent: &mut L2CAgentBase) { expr(agent, 4.0, false); }
+unsafe extern "C" fn game_attacklw3(agent: &mut L2CAgentBase) { lw3_poke(agent, 170, LW3_HIT); }
+unsafe extern "C" fn game_attacklw3_2(agent: &mut L2CAgentBase) { lw3_poke(agent, 361, LW3_2_HIT); }
+unsafe extern "C" fn effect_attacklw3(agent: &mut L2CAgentBase) { lw3_fx(agent, LW3_HIT); }
+unsafe extern "C" fn effect_attacklw3_2(agent: &mut L2CAgentBase) { lw3_fx(agent, LW3_2_HIT); }
+unsafe extern "C" fn sound_attacklw3(agent: &mut L2CAgentBase) { se(agent, LW3_HIT - 1.0, "se_dolly_swing_s"); }
+unsafe extern "C" fn sound_attacklw3_2(agent: &mut L2CAgentBase) { se(agent, LW3_2_HIT - 1.0, "se_dolly_swing_s"); }
+unsafe extern "C" fn expression_attacklw3(agent: &mut L2CAgentBase) { expr(agent, LW3_HIT, false); }
+unsafe extern "C" fn expression_attacklw3_2(agent: &mut L2CAgentBase) { expr(agent, LW3_2_HIT, false); }
 
 // ================================================================ smash attacks (charge holds = f6 / f5 / f2)
 /// far HP: one punch, LEVEL at y 14.7 (f12-16). Fist 6.0 reaches down to y 8.7 so short fighters are hit
@@ -247,14 +255,18 @@ unsafe fn auto_cancel(agent: &mut L2CAgentBase, f: f32) {
     flag(agent, f, false, *FIGHTER_STATUS_ATTACK_AIR_FLAG_ENABLE_LANDING);
 }
 
-/// j.HP: the left hand f4 (y 18, z 8), held to f14
+/// j.HP: the left hand f4 (y 18, z 8), held to f14. Big fist + forearm, the space in front of his chest (where the
+/// punch passes) and his body, so it also catches what is close
 unsafe extern "C" fn game_attackairn(agent: &mut L2CAgentBase) {
     landing(agent, 2.0);
     at(agent, 4.0);
     if macros::is_excute(agent) {
-        arm(agent, 0, "l", punch(9.0, 361, 100, 0, 30, *ATTACK_SOUND_LEVEL_M), 4.5);
+        let h = punch(9.0, 361, 100, 0, 30, *ATTACK_SOUND_LEVEL_M);
+        arm(agent, 0, "l", h, 5.5);
+        atk(agent, 2, "top", h, 5.0, 0.0, 15.0, 7.0);
+        atk(agent, 3, "hip", h, 4.5, 0.0, 0.0, 0.0);
     }
-    at(agent, 11.0);
+    at(agent, 12.0);
     clear(agent);
     auto_cancel(agent, 30.0);
 }
@@ -271,7 +283,7 @@ unsafe extern "C" fn game_attackairf(agent: &mut L2CAgentBase) {
     landing(agent, 2.0);
     at(agent, 4.0);
     if macros::is_excute(agent) {
-        leg(agent, 0, "l", kick(8.0, 50, 100, 0, 30, *ATTACK_SOUND_LEVEL_M), 4.5);
+        leg(agent, 0, "l", kick(10.0, 50, 105, 0, 40, *ATTACK_SOUND_LEVEL_M), 4.5);
     }
     at(agent, 11.0);
     clear(agent);
@@ -292,8 +304,8 @@ unsafe extern "C" fn game_attackairb(agent: &mut L2CAgentBase) {
     let back = |h: H| H { lr: *ATTACK_LR_CHECK_B, ..h };
     at(agent, 15.0);
     if macros::is_excute(agent) {
-        let sweet = back(kick(13.0, 270, 80, 0, 30, *ATTACK_SOUND_LEVEL_L));
-        let sour = back(kick(9.0, 361, 90, 0, 30, *ATTACK_SOUND_LEVEL_M));
+        let sweet = back(kick(16.0, 270, 80, 0, 30, *ATTACK_SOUND_LEVEL_L));
+        let sour = back(kick(11.0, 361, 90, 0, 30, *ATTACK_SOUND_LEVEL_M));
         atk(agent, 0, "kneel", sweet, 4.5, 5.3, 0.0, 0.0);
         atk(agent, 1, "kneer", sweet, 4.5, 5.3, 0.0, 0.0);
         atk(agent, 2, "kneel", sour, 3.5, 2.0, 0.0, 0.0);
@@ -301,7 +313,7 @@ unsafe extern "C" fn game_attackairb(agent: &mut L2CAgentBase) {
     }
     at(agent, 19.0);
     if macros::is_excute(agent) {
-        let late = back(kick(7.0, 361, 80, 0, 25, *ATTACK_SOUND_LEVEL_M));
+        let late = back(kick(9.0, 361, 80, 0, 25, *ATTACK_SOUND_LEVEL_M));
         atk(agent, 0, "kneel", late, 3.5, 5.3, 0.0, 0.0);
         atk(agent, 1, "kneer", late, 3.5, 5.3, 0.0, 0.0);
         atk(agent, 2, "kneel", late, 3.0, 2.0, 0.0, 0.0);
@@ -322,8 +334,15 @@ unsafe extern "C" fn sound_attackairb(agent: &mut L2CAgentBase) {
 }
 unsafe extern "C" fn expression_attackairb(agent: &mut L2CAgentBase) { expr(agent, 16.0, true); }
 
-/// j.HK: the left foot sweeps over his head f7-9, the END of the kick (f10-11, at the foot) spikes
+/// u-air plays slower than KOF's j.HK (start-up, active frames and recovery all stretched)
+const UAIR_RATE: f32 = 0.85;
+
+/// j.HK: the left foot sweeps over his head f7-9; the very END of the kick (f10, a small box at the foot) spikes,
+/// f11 is a plain hit
 unsafe extern "C" fn game_attackairhi(agent: &mut L2CAgentBase) {
+    if macros::is_excute(agent) {
+        MotionModule::set_rate(agent.module_accessor, UAIR_RATE);
+    }
     landing(agent, 2.0);
     at(agent, 7.0);
     if macros::is_excute(agent) {
@@ -331,8 +350,12 @@ unsafe extern "C" fn game_attackairhi(agent: &mut L2CAgentBase) {
     }
     at(agent, 10.0);
     if macros::is_excute(agent) {
-        atk(agent, 0, "kneel", kick(12.0, 275, 85, 0, 25, *ATTACK_SOUND_LEVEL_L), 4.5, 5.3, 0.0, 0.0);
+        atk(agent, 0, "kneel", kick(10.0, 275, 70, 0, 20, *ATTACK_SOUND_LEVEL_L), 3.2, 5.6, 0.0, 0.0);
         atk(agent, 1, "kneel", kick(8.0, 70, 90, 0, 30, *ATTACK_SOUND_LEVEL_M), 3.5, 2.5, 0.0, 0.0);
+    }
+    at(agent, 11.0);
+    if macros::is_excute(agent) {
+        atk(agent, 0, "kneel", kick(8.0, 70, 90, 0, 30, *ATTACK_SOUND_LEVEL_M), 3.5, 5.3, 0.0, 0.0);
     }
     at(agent, 12.0);
     clear(agent);
@@ -350,14 +373,15 @@ unsafe extern "C" fn expression_attackairhi(agent: &mut L2CAgentBase) { expr(age
 const DAIR_RISE: f32 = 1.8;
 
 /// j.LP: ONE hit that takes both up - the opponent launched straight up with set knockback, Ash boosted up on the
-/// hit; then it cancels into u-air / f-air / a special (phase2.rs)
+/// hit; then it cancels into f-air / a special (phase2.rs)
 unsafe extern "C" fn game_attackairlw(agent: &mut L2CAgentBase) {
     landing(agent, 2.0);
     at(agent, 4.0);
     if macros::is_excute(agent) {
         let h = H { sw: true, ..punch(6.0, 88, 100, 75, 0, *ATTACK_SOUND_LEVEL_M) };
-        atk(agent, 0, "handl", h, 4.5, 1.0, 0.0, 0.0);
-        atk(agent, 1, "arml", h, 3.6, 1.4, 0.0, 0.0);
+        atk(agent, 0, "handl", h, 5.5, 1.0, 0.0, 0.0);
+        atk(agent, 1, "arml", h, 4.5, 1.4, 0.0, 0.0);
+        atk(agent, 2, "top", h, 5.0, 0.0, 7.5, 6.5);       // under / in front of him, where the fist lands
     }
     let mut boosted = false;
     for f in 5..=12 {
@@ -391,7 +415,7 @@ pub fn install(agent: &mut Agent) {
         ("attacks3b", game_attacks3, effect_attacks3, sound_attacks3, expression_attacks3),
         ("attackhi3", game_attackhi3, effect_attackhi3, sound_attackhi3, expression_attackhi3),
         ("attacklw3", game_attacklw3, effect_attacklw3, sound_attacklw3, expression_attacklw3),
-        ("attacklw3_2", game_attacklw3_2, effect_attacklw3, sound_attacklw3, expression_attacklw3),
+        ("attacklw3_2", game_attacklw3_2, effect_attacklw3_2, sound_attacklw3_2, expression_attacklw3_2),
         ("attacks4", game_attacks4, effect_attacks4, sound_attacks4, expression_attacks4),
         ("attackhi4", game_attackhi4, effect_attackhi4, sound_attackhi4, expression_attackhi4),
         ("attacklw4", game_attacklw4, effect_attacklw4, sound_attacklw4, expression_attacklw4),
