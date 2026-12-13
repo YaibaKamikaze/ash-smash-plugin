@@ -48,13 +48,20 @@ player has installed must be the same version.
 
 ## Runtime requirements
 
-Same as the mod: ARCropolis, Smashline 2 (with NRO Hook), lib_paramconfig and The CSK Collection, on Smash Ultimate
+Same as the mod: Ozone, ARCropolis, NRO Hook, Smashline 2, lib_paramconfig and The CSK Collection, on Smash Ultimate
 13.0.5.
 
 ## Credits
 
-- Ash Crimson and The King of Fighters © SNK
-- The King of Fighters XV (model, animations, voice)
+- Ash Crimson © SNK
+- The King of Fighters XV (SNK)
+- Pretty Ash model by Yuurei (https://gamebanana.com/mods/382774) - big thanks to Yuurei for permission to use her
+  Ash model!
+- Icons by Maderito
+- Renders by CaptainCatro
+- Sōnosuke Nagashiro is the voice actor for Ash; all the lines used are from the game.
+- Victory theme: Saya Kamitani's theme (© Stardom)
+- Announcer character call by JDLM
 - Mod by Netro
 
 This plugin was written with heavy help from an AI coding assistant (Claude); it is published so the code can be
