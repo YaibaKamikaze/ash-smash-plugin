@@ -103,8 +103,11 @@ unsafe extern "C" fn ventose_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
         }
     }
     if MotionModule::is_end(boma) {
-        let st = if V_AIR[e] { FIGHTER_STATUS_KIND_FALL } else { FIGHTER_STATUS_KIND_WAIT };
-        fighter.change_status(st.into(), false.into());
+        if V_AIR[e] {
+            fighter.change_status(FIGHTER_STATUS_KIND_FALL.into(), false.into());
+        } else {
+            end_on_ground(fighter);
+        }
         return 1.into();
     }
     0.into()
@@ -223,10 +226,6 @@ unsafe extern "C" fn w_loop(weapon: &mut L2CWeaponCommon) -> L2CValue {
     0.into()
 }
 
-unsafe extern "C" fn w_end(_weapon: &mut L2CWeaponCommon) -> L2CValue {
-    0.into()
-}
-
 unsafe extern "C" fn game_regular(agent: &mut L2CAgentBase) {
     if macros::is_excute(agent) {
         let k = W.find(agent.module_accessor);
@@ -297,7 +296,7 @@ pub fn install_weapon() {
     Agent::new("dolly_ventose")
         .status(Pre, 0, w_pre)
         .status(Main, 0, w_main)
-        .status(End, 0, w_end)
+        .status(End, 0, weapon_none)
         .acmd("game_regular", game_regular, Low)
         .acmd("effect_regular", effect_regular, Low)
         .acmd("sound_regular", no_script, Low)

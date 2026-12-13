@@ -123,27 +123,41 @@ unsafe extern "C" fn nivose_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
 }
 
 // ---------------------------------------------------------------- scripts (air motions start 4 KOF frames later = off)
-/// MULTI-HIT: 3 drags (angle 367 pulls them into the kick, light hitlag) on both legs - the left foot kicks up
-/// f11-13, the right leg sweeps up f14-21 - then the launcher at the top of the kick
+/// MULTI-HIT: 3 drags on both legs - the left foot kicks up f11-13, the right leg sweeps up f14-21 - then the launcher
+/// at the top of the kick. The drags CARRY by the game's own pull (angle 368 + set_vec_target_pos, Sephiroth's up
+/// tilt): each sends whoever it hits to where the NEXT hit's right leg will be when it comes out, in "top" space now
+/// (= that leg's measured spot + his rise until then, ground motion f11/14/17/20, the air one 4 frames earlier, the
+/// held _h rising faster) - so it also carries small opponents and ones hit from further away to the final hit
+/// (angle 367 only pulled them towards the kicking foot while he rose away).
+const DRAG_F: [f32; 3] = [11.0, 14.0, 17.0];
+/// per drag: target (y, z) for the normal / held rise
+const DRAG_TO: [(f32, f32); 3] = [(12.7, 8.5), (16.2, 9.3), (21.8, 7.3)];
+const DRAG_TO_H: [(f32, f32); 3] = [(16.5, 8.8), (19.8, 9.6), (25.0, 7.5)];
+
 unsafe fn nivose_boxes(agent: &mut L2CAgentBase, off: f32, high: bool) {
-    for (n, f) in [11.0, 14.0, 17.0].iter().enumerate() {
+    for (n, f) in DRAG_F.iter().enumerate() {
         at(agent, f - off);
         if macros::is_excute(agent) {
             if n > 0 {
                 AttackModule::clear_all(agent.module_accessor);
             }
-            let h = H { lag: 0.5, ..kick(if high { 2.5 } else { 2.0 }, 367, 100, 30, 0, *ATTACK_SOUND_LEVEL_M) };
-            leg(agent, 0, "l", h, 4.5);
-            leg(agent, 2, "r", h, 4.0);
+            let h = H { lag: 0.5, ..kick(if high { 2.5 } else { 2.0 }, 368, 100, 40, 0, *ATTACK_SOUND_LEVEL_M) };
+            leg(agent, 0, "l", h, 5.0);
+            leg(agent, 2, "r", h, 4.8);
+            let (y, z) = if high { DRAG_TO_H[n] } else { DRAG_TO[n] };
+            for id in 0..4 {
+                AttackModule::set_vec_target_pos(agent.module_accessor, id, Hash40::new("top"), &Vector2f { x: z, y },
+                                                 3, false);
+            }
         }
     }
     at(agent, 20.0 - off);
     if macros::is_excute(agent) {
         AttackModule::clear_all(agent.module_accessor);
-        let h = if high { kick(6.0, 85, 125, 0, 75, *ATTACK_SOUND_LEVEL_L) }     
-                else { kick(4.0, 82, 120, 0, 70, *ATTACK_SOUND_LEVEL_L) };       
-        leg(agent, 0, "l", h, 4.5);
-        leg(agent, 2, "r", h, 4.5);
+        let h = if high { kick(6.0, 85, 125, 0, 75, *ATTACK_SOUND_LEVEL_L) }
+                else { kick(4.0, 82, 120, 0, 70, *ATTACK_SOUND_LEVEL_L) };
+        leg(agent, 0, "l", h, 5.0);                    // where the drags delivered them
+        leg(agent, 2, "r", h, 5.0);
     }
     at(agent, 23.0 - off);
     clear(agent);

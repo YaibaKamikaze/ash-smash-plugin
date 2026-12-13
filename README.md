@@ -18,13 +18,14 @@ no hooks):
 | `gates.rs` | what may start: Terry's command inputs and GO supers are refused (only the up-B charge input stays); side-B once per airtime, no second up-B after a ground up-B |
 | `normals.rs` | jab, tilts (incl. the back tilt and the chained down tilt), smash attacks, dash attack, aerials |
 | `phase2.rs` | normal cancels and chains: jab into side tilt, back tilt, down tilt chain, down air and up tilt cancels |
-| `roll.rs` | the forward roll only turns him when he ends up behind someone |
+| `facing.rs` | turning like Terry's 1-on-1 logic: he finishes an action, uses the held direction, then turns; rolls keep their facing (the forward roll doesn't turn him; behind the opponent a roll is re-chosen facing them) |
 | `ventose.rs` | neutral-B **Ventôse**: a cloned crescent projectile, a second one when held, an air stall |
 | `germinal.rs` | side-B **Germinal Caprice** (ground) and an **air dash** (air) with up-B / aerial cancels and a wavedash |
 | `nivose.rs` | up-B **Nivôse**: a rising multi-hit flip kick, higher when held |
 | `genie.rs` | down-B **Génie** (ground): an aimable flame orb that waits like a mine |
 | `dive.rs` | down-B in the air: a dive kick that bounces on hit and can be jump-cancelled |
 | `grabs.rs`, `throws.rs` | grab and pummel, and his four throws with KOF's thrown animations |
+| `climax.rs` | Final Smash: his KOF XV Climax on Terry's own Final Smash - Terry's Triple Geyser catch, then the cutscene with Ash's motions, KOF's cameras, Terry's effects in Ash's flame colour and green fire on the opponent |
 | `common.rs` | shared helpers: per-player state, status boilerplate, hitboxes, green / black flames and trails |
 
 Comments mention motion frames, KOF animation names and the like; the animations themselves are part of the mod,

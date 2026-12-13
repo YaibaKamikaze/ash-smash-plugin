@@ -1,47 +1,12 @@
 //! Ash's throws: B = Vertus, D = Recompense, U = close HP + fire, F = LK then HK. Motions + the opponent's thrown
-//! motions are built with the Throw bone from KOF's victim anims; the RELEASE frames below match them. Hits on the held opponent = catch-only ATTACKs; the launch = ATTACK_ABS THROW + ATK_HIT_ABS.
-//! The finishing hits carry real hitstop (lag 1.8-2.2) + a camera quake.
-use smash::{app::lua_bind::*, lib::lua_const::*, lua2cpp::*, phx::*};
+//! motions are built with the Throw bone from KOF's victim anims; the RELEASE frames below match them. Hits on the
+//! held opponent = catch-only ATTACKs; the launch = ATTACK_ABS THROW + ATK_HIT_ABS. The finishing hits carry real
+//! hitstop (lag 1.8-2.2) + a camera quake.
+use smash::{lib::lua_const::*, lua2cpp::*, phx::*};
 use smash_script::*;
 use smashline::*;
 
 use crate::common::*;
-
-/// the launch (ATTACK_ABS THROW) + the usual catch attack, set on frame 1
-unsafe fn launch(agent: &mut L2CAgentBase, dmg: f32, ang: u64, kbg: i32, bkb: i32) {
-    if macros::is_excute(agent) {
-        macros::ATTACK_ABS(agent, *FIGHTER_ATTACK_ABSOLUTE_KIND_THROW, 0, dmg, ang, kbg, 0, bkb, 0.0, 1.0,
-                           *ATTACK_LR_CHECK_F, 0.0, true, Hash40::new("collision_attr_normal"),
-                           *ATTACK_SOUND_LEVEL_M, *COLLISION_SOUND_ATTR_KICK, *ATTACK_REGION_THROW);
-        macros::ATTACK_ABS(agent, *FIGHTER_ATTACK_ABSOLUTE_KIND_CATCH, 0, 3.0, 361, 100, 0, 60, 0.0, 1.0,
-                           *ATTACK_LR_CHECK_F, 0.0, true, Hash40::new("collision_attr_normal"),
-                           *ATTACK_SOUND_LEVEL_S, *COLLISION_SOUND_ATTR_NONE, *ATTACK_REGION_THROW);
-    }
-}
-
-/// a hit on the held opponent only (on the Throw bone = where they hang), cleared 2 frames later
-unsafe fn held_hit(agent: &mut L2CAgentBase, f: f32, h: H) {
-    at(agent, f);
-    if macros::is_excute(agent) {
-        atk(agent, 0, "throw", h, 6.0, 0.0, 0.0, 0.0);
-        AttackModule::set_catch_only_all(agent.module_accessor, true, false);
-    }
-    at(agent, f + 2.0);
-    clear(agent);
-}
-
-/// the opponent is let go (launched)
-unsafe fn release(agent: &mut L2CAgentBase, f: f32) {
-    at(agent, f);
-    if macros::is_excute(agent) {
-        let boma = agent.module_accessor;
-        let o = WorkModule::get_int64(boma, *FIGHTER_STATUS_THROW_WORK_INT_TARGET_OBJECT);
-        let g = WorkModule::get_int64(boma, *FIGHTER_STATUS_THROW_WORK_INT_TARGET_HIT_GROUP);
-        let n = WorkModule::get_int64(boma, *FIGHTER_STATUS_THROW_WORK_INT_TARGET_HIT_NO);
-        macros::ATK_HIT_ABS(agent, *FIGHTER_ATTACK_ABSOLUTE_KIND_THROW, Hash40::new("throw"), o, g, n);
-        AttackModule::clear_all(boma);
-    }
-}
 
 /// slope + per hit (frame, big): rumble, and the camera quake on the big ones
 unsafe fn throw_expr(agent: &mut L2CAgentBase, hits: &[(f32, bool)]) {
@@ -77,7 +42,7 @@ unsafe fn fx_release(agent: &mut L2CAgentBase, f: f32) {
 // ---------------------------------------------------------------- forward: close LK (f8) then far HK: hit f27,
 // launch f28 = the kick fully out (KOF 5DF 11-12)
 unsafe extern "C" fn game_throwf(agent: &mut L2CAgentBase) {
-    launch(agent, 5.0, 40, 75, 60);
+    launch(agent, 5.0, 40, 75, 60, *COLLISION_SOUND_ATTR_KICK);
     held_hit(agent, 8.0, kick(2.0, 361, 100, 0, 30, *ATTACK_SOUND_LEVEL_S));
     held_hit(agent, 27.0, heavy(kick(3.0, 40, 100, 0, 30, *ATTACK_SOUND_LEVEL_L), 1.8));
     release(agent, 28.0);
@@ -108,7 +73,7 @@ unsafe extern "C" fn expression_throwf(agent: &mut L2CAgentBase) { throw_expr(ag
 // the MOTION as well is wrong.
 // The launch angle is relative to the NEW facing: 45 = up and away from where he started.
 unsafe extern "C" fn game_throwb(agent: &mut L2CAgentBase) {
-    launch(agent, 11.0, 45, 70, 70);
+    launch(agent, 11.0, 45, 70, 70, *COLLISION_SOUND_ATTR_KICK);
     at(agent, 41.0);
     if macros::is_excute(agent) {
         macros::REVERSE_LR(agent);
@@ -133,8 +98,8 @@ unsafe extern "C" fn expression_throwb(agent: &mut L2CAgentBase) { throw_expr(ag
 
 // ---------------------------------------------------------------- up: close HP (the rising palm) + green fire (f7)
 unsafe extern "C" fn game_throwhi(agent: &mut L2CAgentBase) {
-    launch(agent, 5.0, 90, 90, 70);
-    held_hit(agent, 6.0, punch(3.0, 90, 100, 0, 30, *ATTACK_SOUND_LEVEL_M));    
+    launch(agent, 5.0, 90, 90, 70, *COLLISION_SOUND_ATTR_KICK);
+    held_hit(agent, 6.0, punch(3.0, 90, 100, 0, 30, *ATTACK_SOUND_LEVEL_M));
     release(agent, 7.0);
 }
 unsafe extern "C" fn effect_throwhi(agent: &mut L2CAgentBase) {
@@ -157,7 +122,8 @@ unsafe extern "C" fn expression_throwhi(agent: &mut L2CAgentBase) { throw_expr(a
 // turns away, then the FLICK of his hand (KOF 38-40) sets off the EXPLOSION in their face (f25) that launches them
 // (f26)
 unsafe extern "C" fn game_throwlw(agent: &mut L2CAgentBase) {
-    launch(agent, 4.0, 80, 75, 65);
+    // the explosion (f25) is the hit sound; the launch right after it is silent (no second hit noise)
+    launch(agent, 4.0, 80, 75, 65, *COLLISION_SOUND_ATTR_NONE);
     held_hit(agent, 25.0, H { snd: *COLLISION_SOUND_ATTR_FIRE,
                               ..heavy(punch(5.0, 80, 100, 0, 30, *ATTACK_SOUND_LEVEL_L), 2.2) });
     release(agent, 26.0);
@@ -171,7 +137,7 @@ unsafe extern "C" fn effect_throwlw(agent: &mut L2CAgentBase) {
 }
 unsafe extern "C" fn sound_throwlw(agent: &mut L2CAgentBase) {
     se(agent, 2.0, "se_common_throw_02");
-    se(agent, 3.0, "vc_dolly_special_sb01");      // his KOF Recompense throw voice
+    se(agent, 25.0, "vc_dolly_special_sb01");     // his KOF Recompense voice WITH the explosion
     se(agent, 4.0, "se_dolly_swing_m");
     se(agent, 23.0, "se_dolly_swing_s");
 }

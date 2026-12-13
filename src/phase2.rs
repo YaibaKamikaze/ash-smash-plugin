@@ -1,12 +1,14 @@
 //! Normal cancels and chains, run every frame (lib.rs frame):
 //! - jab 1 / jab 2 cancel into the side tilt on contact (hit or shield, after the hitlag);
-//! - BACK TILT: a side tilt input backward plays Floreal moving back (attack_s3_b) and keeps his facing; no turning
-//!   while it is spammed (stick held back, or within BT_GRACE frames of the last one);
 //! - a side-tilt input with the stick down becomes the crouching attack (no side tilt while crouching);
-//! - D-TILT CHAIN: on contact a down + A input plays the chained d-tilt attack_lw3_2 (its own motion: the arm pulls
-//!   back from the held poke and strikes again; no pull-in; two in a row, no third), a side-tilt input cancels it
+//! - BACK TILT: a side tilt input backward plays Floreal moving back (attack_s3_b) and keeps his facing; no walking
+//!   turn-around while it is spammed (stick held back, or within BT_GRACE frames of the last one) - a turn dash still
+//!   goes through;
+//! - D-TILT CHAIN: on contact a down + A input plays the chained d-tilt attack_lw3_2 (its own motion: his crouching
+//!   LK; no pull-in; two in a row, no third), a side-tilt input cancels it
 //!   into the f-tilt / back tilt; specials come from its scripts' special cancel (both d-tilts);
-//! - d-air: on hit it cancels into f-air or a special;
+//! - d-air: on hit it cancels into f-air, u-air or a special (the chained aerial = FROM_DAIR: the u-air never spikes,
+//!   the f-air reaches low in front - normals.rs);
 //! - up tilt: on contact it cancels into a special.
 //! Back-tilt decisions key on the MOTION (whatever status plays it) and on LAST_LR = his facing from before the input
 //! (frozen during tilts and turns, so a backward input the game turned him for is still seen as backward).
@@ -30,13 +32,13 @@ static mut LW3_COUNT: [u8; ENTRIES] = [0; ENTRIES];
 static mut PREV_STATUS: [i32; ENTRIES] = [-1; ENTRIES];
 /// the chained d-tilt's OWN contact (the status-wide infliction flag still holds the first one's hit)
 static mut LW3_HIT2: [bool; ENTRIES] = [false; ENTRIES];
+/// the running aerial came from the d-air chain (read by the u-air / f-air scripts)
+static mut FROM_DAIR: [bool; ENTRIES] = [false; ENTRIES];
 const LW3_MAX: u8 = 2;
-const CHAIN_BLEND: f32 = 2.0;
+const CHAIN_BLEND: f32 = 3.0;
 const BT_GRACE: i32 = 15;
-/// stick: x below -BACK_STICK = back, y below -DOWN_STICK = down, |x| > BACK_STICK and |y| < SIDE_Y = sideways
-const BACK_STICK: f32 = 0.35;
+/// stick: x below -STICK_X = back, y below -DOWN_STICK = down, |x| > STICK_X and |y| < STICK_Y = sideways
 const DOWN_STICK: f32 = 0.4;
-const SIDE_Y: f32 = 0.5;
 
 /// undo the game's turn for a backward tilt (facing + the motion energy's direction)
 unsafe fn face_back(boma: Boma) {
@@ -79,6 +81,12 @@ pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
         DONE_MOTION[e] = 0;
     }
 
+    // never a jab 3 (Terry's): jab 2's script shuts the combo window, and if the game still starts attack_13 he
+    // drops out of it the next frame (this runs from the main loop, never in the frame a status starts)
+    if is("attack_13") && frame >= 1.0 {
+        fighter.change_status(FIGHTER_STATUS_KIND_WAIT.into(), false.into());
+        return;
+    }
     // jab -> side tilt. While the stick is sideways jab 1's combo window stays shut (A = the tilt, not the knee)
     if is("attack_11") || is("attack_12") {
         if is("attack_11") {
@@ -87,7 +95,7 @@ pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
             }
             JAB_HIT[e] |= CONTACT[e];
             if frame >= 7.0 {
-                let side = sx.abs() > BACK_STICK && sy.abs() < SIDE_Y;
+                let side = sx.abs() > STICK_X && sy.abs() < STICK_Y;
                 for f in [*FIGHTER_STATUS_ATTACK_FLAG_ENABLE_COMBO, *FIGHTER_STATUS_ATTACK_FLAG_ENABLE_NO_HIT_COMBO] {
                     if side { WorkModule::off_flag(boma, f) } else { WorkModule::on_flag(boma, f) }
                 }
@@ -111,7 +119,7 @@ pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
         if turned {
             face_back(boma);
         }
-        if turned || sx < -BACK_STICK {
+        if turned || sx < -STICK_X {
             start(e, boma, "attack_s3_b", 0.0);
             BT_TIMER[e] = BT_GRACE;
             BT_LR[e] = PostureModule::lr(boma);
@@ -138,13 +146,13 @@ pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
     }
     PREV_STATUS[e] = status;
 
-    // no turning while the back tilt is spammed
+    // no walking turn-around while the back tilt is spammed (a turn dash goes through)
     if BT_TIMER[e] > 0 {
-        let held = ControlModule::get_stick_x(boma) * BT_LR[e] < -BACK_STICK;
+        let held = ControlModule::get_stick_x(boma) * BT_LR[e] < -STICK_X;
         BT_TIMER[e] = if is("attack_s3_b") || held { BT_GRACE } else { BT_TIMER[e] - 1 };
-        if StatusModule::situation_kind(boma) != *SITUATION_KIND_GROUND {
+        if StatusModule::situation_kind(boma) != *SITUATION_KIND_GROUND || status == *FIGHTER_STATUS_KIND_TURN_DASH {
             BT_TIMER[e] = 0;
-        } else if status == *FIGHTER_STATUS_KIND_TURN || status == *FIGHTER_STATUS_KIND_TURN_DASH {
+        } else if status == *FIGHTER_STATUS_KIND_TURN {
             if PostureModule::lr(boma) != BT_LR[e] {
                 face_back(boma);
             }
@@ -152,6 +160,9 @@ pub unsafe fn frame(fighter: &mut L2CFighterCommon) {
         }
     }
 
+    if status != *FIGHTER_STATUS_KIND_ATTACK_AIR || !(is("attack_air_lw") || is("attack_air_hi") || is("attack_air_f")) {
+        FROM_DAIR[e] = false;
+    }
     if status == *FIGHTER_STATUS_KIND_ATTACK_AIR && is("attack_air_lw") && CONTACT[e] && !stop {
         dair_cancel(fighter, cat);
     }
@@ -182,13 +193,22 @@ unsafe fn special_into(fighter: &mut L2CFighterCommon, cat: i32) -> bool {
     false
 }
 
-/// d-air hit -> a special or the f-air (no u-air: that chain was too strong)
+/// d-air hit -> a special, the f-air or the u-air (the chained u-air never spikes)
 unsafe fn dair_cancel(fighter: &mut L2CFighterCommon, cat: i32) {
     if special_into(fighter, cat) {
         return;
     }
-    if aerial_input(fighter.module_accessor, cat) == Some(*FIGHTER_COMMAND_ATTACK_AIR_KIND_F) {
-        ControlModule::set_attack_air_kind(fighter.module_accessor, *FIGHTER_COMMAND_ATTACK_AIR_KIND_F);
+    let boma = fighter.module_accessor;
+    if let Some(kind) = aerial_input(boma, cat)
+        .filter(|&k| k == *FIGHTER_COMMAND_ATTACK_AIR_KIND_F || k == *FIGHTER_COMMAND_ATTACK_AIR_KIND_HI)
+    {
+        ControlModule::set_attack_air_kind(boma, kind);
+        FROM_DAIR[entry(boma)] = true;
         fighter.change_status(FIGHTER_STATUS_KIND_ATTACK_AIR.into(), true.into());
     }
+}
+
+/// the running u-air / f-air came out of the d-air chain
+pub unsafe fn from_dair(boma: Boma) -> bool {
+    FROM_DAIR[entry(boma)]
 }

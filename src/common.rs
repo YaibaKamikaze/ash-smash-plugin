@@ -9,6 +9,22 @@ pub type StatusFn = unsafe extern "C" fn(&mut L2CFighterCommon) -> L2CValue;
 
 /// per-player state arrays are indexed by entry id
 pub const ENTRIES: usize = 8;
+/// Ash = dolly's added costumes c56-c63
+pub const COSTUME_FIRST: i32 = 56;
+pub const COSTUMES: i32 = 8;
+
+pub fn is_ash_costume(c: i32) -> bool {
+    (COSTUME_FIRST..COSTUME_FIRST + COSTUMES).contains(&c)
+}
+
+/// stick past this sideways = a side / back input (aerials, tilts, specials turned round)
+pub const STICK_X: f32 = 0.35;
+/// stick past this up / down = an up / down aerial
+pub const STICK_Y: f32 = 0.5;
+
+pub fn ash_costumes() -> Vec<usize> {
+    (COSTUME_FIRST..COSTUME_FIRST + COSTUMES).map(|c| c as usize).collect()
+}
 
 /// fire tint: almost no red / blue, so every flame colour turns green (no orange showing through)
 const GREEN: (f32, f32, f32) = (0.05, 1.0, 0.12);
@@ -112,9 +128,27 @@ unsafe extern "C" fn leave_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     1.into()
 }
 
+/// the end of one of his own ground moves, like Terry's: what is pressed (dash, walk, jump, attack, shield, roll,
+/// special ...) starts from here with his CURRENT facing, through the idle's own input check; only with nothing
+/// pressed does he go to the idle. (Going straight to WAIT let its Pre auto-turn him first - TURN_AUTO reverses his
+/// facing - so a direction held / buffered in the end lag was read against the new facing: after a side-B past the
+/// opponent he dashed back toward them instead of running on.)
+pub unsafe fn end_on_ground(fighter: &mut L2CFighterCommon) {
+    let boma = fighter.module_accessor;
+    for group in [*FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND_SPECIAL, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND_ITEM,
+                  *FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND_CATCH, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND_ATTACK,
+                  *FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND_ESCAPE, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND_GUARD,
+                  *FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND_JUMP, *FIGHTER_STATUS_TRANSITION_GROUP_CHK_GROUND] {
+        WorkModule::enable_transition_term_group(boma, group);
+    }
+    if !fighter.sub_wait_ground_check_common(false.into()).get_bool() {
+        fighter.change_status(FIGHTER_STATUS_KIND_WAIT.into(), false.into());
+    }
+}
+
 /// a special started with the stick held back turns him round first
 pub unsafe fn turn_if_back(boma: Boma) {
-    if stick(boma).0 < -0.35 {
+    if stick(boma).0 < -STICK_X {
         turn_around(boma);
     }
 }
@@ -150,6 +184,11 @@ pub fn install_status(agent: &mut Agent, kinds: &[i32], pre: StatusFn, main: Sta
     }
 }
 
+/// a projectile status line with nothing to do
+pub unsafe extern "C" fn weapon_none(_weapon: &mut L2CWeaponCommon) -> L2CValue {
+    0.into()
+}
+
 pub unsafe extern "C" fn no_script(_agent: &mut L2CAgentBase) {}
 
 /// game / effect / sound / expression scripts of one motion
@@ -181,8 +220,8 @@ pub unsafe fn aerial_input(boma: Boma, cat: i32) -> Option<i32> {
         return None;
     }
     let (sx, sy) = stick(boma);
-    Some(if sy > 0.5 { *FIGHTER_COMMAND_ATTACK_AIR_KIND_HI } else if sy < -0.5 { *FIGHTER_COMMAND_ATTACK_AIR_KIND_LW }
-         else if sx > 0.35 { *FIGHTER_COMMAND_ATTACK_AIR_KIND_F } else if sx < -0.35 { *FIGHTER_COMMAND_ATTACK_AIR_KIND_B }
+    Some(if sy > STICK_Y { *FIGHTER_COMMAND_ATTACK_AIR_KIND_HI } else if sy < -STICK_Y { *FIGHTER_COMMAND_ATTACK_AIR_KIND_LW }
+         else if sx > STICK_X { *FIGHTER_COMMAND_ATTACK_AIR_KIND_F } else if sx < -STICK_X { *FIGHTER_COMMAND_ATTACK_AIR_KIND_B }
          else { *FIGHTER_COMMAND_ATTACK_AIR_KIND_N })
 }
 
@@ -333,6 +372,43 @@ pub unsafe fn leg(agent: &mut L2CAgentBase, id: u64, side: &str, h: H, foot: f32
     atk(agent, id + 1, knee, h, foot * 0.8, 2.5, 0.0, 0.0);
 }
 
+// ================================================================ throws (his throws + the climax)
+/// the launch (ATTACK_ABS THROW, hit sound `snd`) + the usual catch attack, set on frame 1
+pub unsafe fn launch(agent: &mut L2CAgentBase, dmg: f32, ang: u64, kbg: i32, bkb: i32, snd: i32) {
+    if macros::is_excute(agent) {
+        macros::ATTACK_ABS(agent, *FIGHTER_ATTACK_ABSOLUTE_KIND_THROW, 0, dmg, ang, kbg, 0, bkb, 0.0, 1.0,
+                           *ATTACK_LR_CHECK_F, 0.0, true, Hash40::new("collision_attr_normal"),
+                           *ATTACK_SOUND_LEVEL_M, snd, *ATTACK_REGION_THROW);
+        macros::ATTACK_ABS(agent, *FIGHTER_ATTACK_ABSOLUTE_KIND_CATCH, 0, 3.0, 361, 100, 0, 60, 0.0, 1.0,
+                           *ATTACK_LR_CHECK_F, 0.0, true, Hash40::new("collision_attr_normal"),
+                           *ATTACK_SOUND_LEVEL_S, *COLLISION_SOUND_ATTR_NONE, *ATTACK_REGION_THROW);
+    }
+}
+
+/// a hit on the held opponent only (on the Throw bone = where they hang), cleared 2 frames later
+pub unsafe fn held_hit(agent: &mut L2CAgentBase, f: f32, h: H) {
+    at(agent, f);
+    if macros::is_excute(agent) {
+        atk(agent, 0, "throw", h, 6.0, 0.0, 0.0, 0.0);
+        AttackModule::set_catch_only_all(agent.module_accessor, true, false);
+    }
+    at(agent, f + 2.0);
+    clear(agent);
+}
+
+/// the opponent is let go (launched)
+pub unsafe fn release(agent: &mut L2CAgentBase, f: f32) {
+    at(agent, f);
+    if macros::is_excute(agent) {
+        let boma = agent.module_accessor;
+        let o = WorkModule::get_int64(boma, *FIGHTER_STATUS_THROW_WORK_INT_TARGET_OBJECT);
+        let g = WorkModule::get_int64(boma, *FIGHTER_STATUS_THROW_WORK_INT_TARGET_HIT_GROUP);
+        let n = WorkModule::get_int64(boma, *FIGHTER_STATUS_THROW_WORK_INT_TARGET_HIT_NO);
+        macros::ATK_HIT_ABS(agent, *FIGHTER_ATTACK_ABSOLUTE_KIND_THROW, Hash40::new("throw"), o, g, n);
+        AttackModule::clear_all(boma);
+    }
+}
+
 // ================================================================ effects (Terry's conventions, on Ash's limbs / frames)
 pub unsafe fn fx_speedline(agent: &mut L2CAgentBase, f: f32, y: f32, z: f32, rx: f32, ry: f32, size: f32) {
     at(agent, f);
@@ -450,7 +526,8 @@ pub unsafe fn trail_off(agent: &mut L2CAgentBase, f: f32) {
 }
 
 /// the side (+1 / -1 in x) the NEAREST other fighter is on (battle objects 0-7 = the fighters; null / inactive /
-/// non-fighter / his own entry skipped), else Terry's 1v1 opponent value (refreshed first); None = no one around
+/// non-fighter / his own entry skipped), else Terry's 1v1 opponent value (as his own code last set it); None = no one
+/// around
 pub unsafe fn opponent_side(boma: Boma) -> Option<f32> {
     use smash::app::sv_battle_object as bo;
     let me = WorkModule::get_int(boma, *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);
@@ -470,7 +547,6 @@ pub unsafe fn opponent_side(boma: Boma) -> Option<f32> {
     if let Some(dx) = nearest.filter(|d| d.abs() > 0.5) {
         return Some(dx.signum());
     }
-    smash::app::FighterSpecializer_Dolly::update_opponent_lr_1on1(boma, *FIGHTER_STATUS_KIND_LANDING);
     let o = WorkModule::get_float(boma, *FIGHTER_SPECIAL_COMMAND_USER_INSTANCE_WORK_ID_FLOAT_OPPONENT_LR_1ON1);
     (o.abs() > 0.5).then(|| o.signum())
 }

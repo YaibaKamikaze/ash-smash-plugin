@@ -113,7 +113,7 @@ unsafe extern "C" fn dive_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
             return 1.into();
         }
         if MotionModule::is_end(boma) {
-            fighter.change_status(FIGHTER_STATUS_KIND_WAIT.into(), false.into());
+            end_on_ground(fighter);
             return 1.into();
         }
         return 0.into();
@@ -155,7 +155,6 @@ unsafe extern "C" fn dive_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     }
     0.into()
 }
-
 
 // ---------------------------------------------------------------- scripts
 /// the kick only: the left foot + shin pointing down; sends up-forward, never down (no spike)

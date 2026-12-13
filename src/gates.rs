@@ -99,6 +99,7 @@ unsafe extern "C" fn super_pre(fighter: &mut L2CFighterCommon) -> L2CValue {
     0.into()
 }
 
+/// Power Geyser / Buster Wolf: left at once
 unsafe extern "C" fn super_main(fighter: &mut L2CFighterCommon) -> L2CValue {
     leave_next_frame(fighter)
 }

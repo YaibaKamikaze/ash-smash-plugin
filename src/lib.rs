@@ -3,15 +3,17 @@
 //! CSS: entries ADDED at runtime through the CSK Collection API (no whole ui_chara_db / ui_layout_db / msg_name
 //! files, so no conflicts with other own-slot mods); names from ui/message/msg_name.xmsbt.
 //! Gameplay: one Smashline agent for dolly GATED to c56-c63 (set_costume) - Terry and everyone else keep their own
-//! code. No hooks. Modules: normals (scripts), phase2 (normal cancels / chains), gates (what may start: no command
-//! inputs, once-per-airtime specials), roll, nivose (up-B), ventose (neutral-B), germinal (side-B), genie (down-B,
-//! ground) + dive (down-B, air), grabs (Ganon's), throws, common (shared helpers). One per-frame callback (frame)
-//! runs every module's per-frame part.
+//! code. No hooks. Modules: normals (scripts), phase2 (normal cancels / chains), gates (what may start: no command inputs, once-per-airtime specials), facing (Terry's own 1-on-1 turning;
+//! the rolls' Pre), nivose (up-B), ventose (neutral-B), germinal (side-B), genie (down-B, ground) + dive (down-B, air),
+//! climax (Final Smash: Terry's own Final Smash with KOF's climax motions / cameras, Terry's effects in Ash's colour,
+//! his voice), grabs (Ganon's), throws, common (shared helpers).
+//! One per-frame callback (frame) runs every module's per-frame part.
 #![feature(proc_macro_hygiene)]
 #![allow(non_snake_case, unused_unsafe, static_mut_refs)]
 
 mod common;
 mod dive;
+mod climax;
 mod gates;
 mod genie;
 mod germinal;
@@ -19,7 +21,7 @@ mod grabs;
 mod nivose;
 mod normals;
 mod phase2;
-mod roll;
+mod facing;
 mod throws;
 mod ventose;
 
@@ -55,7 +57,7 @@ fn register_css() {
         clone_from_ui_chara_id: Some(hash40("ui_chara_dolly")),
         name_id: csk::StringType::Overwrite(csk::CStrCSK::new("prettyboy")),
         ui_series_id: csk::Hash40Type::Overwrite(ui_series),
-        // no extra help pages: Terry's two are about his GO supers, which Ash doesn't have (nogo.rs)
+        // no extra help pages: Terry's two are about his GO supers, which Ash doesn't have (gates.rs)
         ext_skill_page_num: csk::SignedByteType::Overwrite(0),
         disp_order: csk::SignedByteType::Optional(Some(DISP_ORDER)),
         color_num: csk::UnsignedByteType::Overwrite(COLORS),
@@ -95,7 +97,6 @@ unsafe extern "C" fn frame(fighter: &mut smash::lua2cpp::L2CFighterCommon) {
     gates::frame(fighter);
     phase2::frame(fighter);
     nivose::frame(fighter);
-    roll::frame(fighter);
     ventose::frame(fighter);
     germinal::frame(fighter);
     genie::frame(fighter);
@@ -107,17 +108,20 @@ pub fn main() {
     // the projectiles (cloned weapons) before the agents
     ventose::install_weapon();
     genie::install_weapon();
+    climax::install_burst();
     let mut agent = smashline::Agent::new("dolly");
-    agent.set_costume((COLOR_START..COLOR_START + COLORS).map(|c| c as usize).collect());
+    agent.set_costume(common::ash_costumes());
     agent.on_line(smashline::Main, frame);
     normals::install(&mut agent);
     gates::install(&mut agent);
     nivose::install(&mut agent);
+    facing::install(&mut agent);
     grabs::install(&mut agent);
     throws::install(&mut agent);
     ventose::install(&mut agent);
     germinal::install(&mut agent);
     genie::install(&mut agent);
     dive::install(&mut agent);
+    climax::install(&mut agent);
     agent.install();
 }

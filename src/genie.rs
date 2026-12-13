@@ -122,7 +122,7 @@ unsafe extern "C" fn genie_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
         }
     }
     if MotionModule::is_end(boma) {
-        fighter.change_status(FIGHTER_STATUS_KIND_WAIT.into(), false.into());
+        end_on_ground(fighter);
         return 1.into();
     }
     0.into()
@@ -332,10 +332,6 @@ unsafe extern "C" fn w_loop(weapon: &mut L2CWeaponCommon) -> L2CValue {
     0.into()
 }
 
-unsafe extern "C" fn w_end(_weapon: &mut L2CWeaponCommon) -> L2CValue {
-    0.into()
-}
-
 /// clone the orb (must run before any agent is installed)
 pub fn install_weapon() {
     let c = smashline::clone_weapon("dolly", "genie", *WEAPON_KIND_MARIO_FIREBALL, false);
@@ -345,7 +341,7 @@ pub fn install_weapon() {
     Agent::new("dolly_genie")
         .status(Pre, 0, w_pre)
         .status(Main, 0, w_main)
-        .status(End, 0, w_end)
+        .status(End, 0, weapon_none)
         .acmd("game_regular", no_script, Low)
         .acmd("effect_regular", no_script, Low)
         .acmd("sound_regular", no_script, Low)

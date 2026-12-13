@@ -131,7 +131,7 @@ unsafe fn germinal_loop(fighter: &mut L2CFighterCommon) -> L2CValue {
     let xlu = frame >= G_XLU.0 && frame < G_XLU.1;
     HitModule::set_whole(boma, HitStatus(if xlu { *HIT_STATUS_XLU } else { *HIT_STATUS_NORMAL }), 0);
     if MotionModule::is_end(boma) {
-        fighter.change_status(FIGHTER_STATUS_KIND_WAIT.into(), false.into());
+        end_on_ground(fighter);
         return 1.into();
     }
     0.into()
